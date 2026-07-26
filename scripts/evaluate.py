@@ -7,12 +7,30 @@ Usage:
 """
 
 import argparse
+import asyncio
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from eval.evaluator import Evaluator
+
+
+def print_summary(summary):
+    print(f"\n{'='*50}")
+    print(f"  Evaluation Results")
+    print(f"{'='*50}")
+    print(f"  Total Questions: {summary.total_questions}")
+    print(f"  Recall@1: {summary.mean_recall_at_1:.1%}")
+    print(f"  Recall@3: {summary.mean_recall_at_3:.1%}")
+    print(f"  Recall@5: {summary.mean_recall_at_5:.1%}")
+    print(f"  MRR:      {summary.mean_mrr:.4f}")
+    print(f"  QA Source: {summary.qa_source}")
+    if summary.by_intent:
+        print(f"\n  By Intent:")
+        for intent, m in summary.by_intent.items():
+            print(f"    {intent}: count={m['count']}, R@5={m['recall_at_5']:.1%}, MRR={m['mrr']:.4f}")
+    print(f"{'='*50}\n")
 
 
 def main():
@@ -32,11 +50,11 @@ def main():
         print("  python scripts/ingest.py")
         return
 
-    print(f"\nRunning evaluation on {len(evaluator.qa_dataset)} questions...")
+    print(f"\nRunning evaluation...")
     print(f"Top-K: {args.top_k}\n")
 
-    summary = evaluator.run(top_k=args.top_k)
-    evaluator.print_summary(summary)
+    summary = asyncio.run(evaluator.run(top_k=args.top_k))
+    print_summary(summary)
 
     if args.verbose:
         print("\n--- 详细结果 ---\n")

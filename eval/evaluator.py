@@ -85,7 +85,7 @@ class Evaluator:
             matched_keywords=matched,
         )
 
-    def run(self, top_k: int = 5) -> EvalSummary:
+    async def run(self, top_k: int = 5) -> EvalSummary:
         """Run evaluation with auto-generated QA.
 
         1. Get all chunks
@@ -98,7 +98,7 @@ class Evaluator:
 
         # Auto-generate QA
         print("[Eval] Generating QA pairs via LLM...")
-        qa_dataset = asyncio.run(_generate_qa(all_chunks))
+        qa_dataset = await _generate_qa(all_chunks)
         qa_source = "auto" if qa_dataset and qa_dataset[0].get("id", "").startswith("auto") else "fallback"
         print(f"[Eval] Generated {len(qa_dataset)} QA pairs ({qa_source})")
 

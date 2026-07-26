@@ -147,6 +147,25 @@ textarea:focus,input:focus{outline:none}
         <button v-for="q in quickQuestions" :key="q" class="tag btn hover:text-[var(--accent)] transition" @click="question=q; doQuery()">{{ q }}</button>
       </div>
 
+      <!-- Persona selector -->
+      <div class="mt-4">
+        <div class="flex items-center gap-2 mb-2">
+          <svg class="w-3.5 h-3.5" style="color:var(--muted)" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+          <span class="text-xs font-medium" style="color:var(--muted)">回答角色</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button v-for="p in personas" :key="p.id" 
+            class="btn px-3 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-1.5" 
+            :style="selectedPersona === p.id 
+              ? {background:'var(--accent)',color:'#fff',border:'1px solid var(--accent)'}
+              : {background:'var(--surface2)',color:'var(--muted)',border:'1px solid var(--border)'}"
+            @click="selectedPersona = p.id">
+            <span>{{ p.icon }}</span>
+            <span>{{ p.name }}</span>
+          </button>
+        </div>
+      </div>
+
       <p v-if="queryError" class="text-xs mt-3" style="color:var(--accent)">{{ queryError }}</p>
     </div>
 
@@ -161,6 +180,11 @@ textarea:focus,input:focus{outline:none}
           </div>
 
           <div v-if="queryResult.answer" class="prose-sm" style="color:var(--ink)">
+            <div v-if="queryResult.persona_name" class="flex items-center gap-2 mb-3 pb-2 border-b" style="border-color:var(--border)">
+              <span class="text-lg">{{ personaIcon(queryResult.persona_name) }}</span>
+              <span class="text-xs font-bold" :style="{color:'var(--accent)'}">{{ queryResult.persona_name }}</span>
+              <span class="text-xs" style="color:var(--muted)">is speaking...</span>
+            </div>
             <div class="whitespace-pre-wrap text-sm leading-relaxed">{{ queryResult.answer }}</div>
           </div>
           <div v-else-if="queryResult.error" class="p-3 rounded-lg text-sm" style="background:var(--surface2);color:var(--muted)">
@@ -278,6 +302,13 @@ createApp({
     const evaluating = ref(false);
     const evalResult = ref(null);
     const evalError = ref('');
+    const personas = ref([]);
+    const selectedPersona = ref('default');
+
+    const personaIconMap = {};
+    function personaIcon(name) {
+      return personaIconMap[name] || '🎭';
+    }
 
     const quickQuestions = [
       '警长在古宅门口发现了什么？',
@@ -300,6 +331,15 @@ createApp({
       try {
         const r = await fetch('/api/health');
         health.value = await r.json();
+      } catch (e) {}
+    }
+
+    async function loadPersonas() {
+      try {
+        const r = await fetch('/api/personas');
+        const data = await r.json();
+        personas.value = [{id:'default', name:'标准助手', icon:'🤖', description:'客观中立的RAG检索助手'}, ...data.personas];
+        personas.value.forEach(p => { personaIconMap[p.name] = p.icon; });
       } catch (e) {}
     }
 
@@ -369,7 +409,7 @@ createApp({
         const r = await fetch('/api/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ question: question.value, top_k: 5, use_llm: true, context_window: 1 }),
+          body: JSON.stringify({ question: question.value, top_k: 5, use_llm: true, context_window: 1, persona_id: selectedPersona.value }),
         });
         const data = await r.json();
         if (!r.ok) throw new Error(data.detail || 'Query failed');
@@ -386,8 +426,13 @@ createApp({
       evalError.value = '';
       try {
         const r = await fetch('/api/evaluate', { method: 'POST' });
+        if (!r.ok) {
+          const errText = await r.text();
+          let errMsg = 'Eval failed';
+          try { errMsg = JSON.parse(errText).detail || errMsg; } catch(e) { errMsg = errText.slice(0, 200); }
+          throw new Error(errMsg);
+        }
         const data = await r.json();
-        if (!r.ok) throw new Error(data.detail || 'Eval failed');
         evalResult.value = data;
       } catch (e) {
         evalError.value = e.message;
@@ -396,12 +441,13 @@ createApp({
       }
     }
 
-    onMounted(() => { checkHealth(); });
+    onMounted(() => { checkHealth(); loadPersonas(); });
 
     return {
       health, isDragging, ingesting, ingestResult, ingestError,
       question, querying, queryResult, queryError,
       evaluating, evalResult, evalError,
+      personas, selectedPersona, personaIcon,
       quickQuestions, intentLabel, intentStyle,
       handleDrop, handleFileSelect, ingestSample, resetStore,
       doQuery, runEval,

@@ -10,8 +10,10 @@ Instead of hardcoded datasets, this module:
 from typing import List, Dict, Any
 
 import httpx
-import config
+import json
+import re
 
+import config
 
 GENERATE_QA_PROMPT = """你是一个TRPG跑团日志分析专家。请根据以下跑团日志片段，生成15个问答对用于评测检索系统。
 
@@ -25,15 +27,91 @@ GENERATE_QA_PROMPT = """你是一个TRPG跑团日志分析专家。请根据以�
 4. 为每个问题提供gold_keywords：答案所在片段中应该出现的关键词（2-4个词）
 5. 每种类型各5个问题
 
-请严格按以下JSON格式输出，不要有其他内容：
+请严格按以下JSON格式输出，不要有任何其他内容，不要用markdown代码块包裹：
 [
-  {"question": "问题内容", "intent": "retrieval", "gold_keywords": ["关键词1", "关键词2"]},
+  {{"question": "问题内容", "intent": "retrieval", "gold_keywords": ["关键词1", "关键词2"]}},
   ...
 ]
 
 以下是日志片段：
 
 {chunks_text}"""
+
+
+def _extract_json(content: str) -> list:
+    """Robustly extract a JSON array from LLM response text.
+
+    Handles common LLM output issues:
+    - Markdown code fences (```json ... ```)
+    - Extra text before/after the JSON
+    - Double-escaped quote characters in keys
+    - Nested JSON strings
+    """
+    # Strip markdown code fences
+    content = re.sub(r'```(?:json)?\s*', '', content)
+    content = re.sub(r'```\s*$', '', content, flags=re.MULTILINE)
+    content = content.strip()
+
+    # Try direct parse first
+    try:
+        result = json.loads(content)
+        if isinstance(result, list):
+            return result
+        if isinstance(result, dict) and "qa" in result:
+            return result["qa"]
+    except json.JSONDecodeError:
+        pass
+
+    # Try to find a JSON array in the text
+    json_match = re.search(r'\[[\s\S]*\]', content)
+    if json_match:
+        try:
+            result = json.loads(json_match.group())
+            if isinstance(result, list):
+                return result
+        except json.JSONDecodeError:
+            # Try fixing common issues
+            raw = json_match.group()
+            # Fix double-escaped quotes: \\" -> "
+            fixed = raw.replace('\\"', '"')
+            try:
+                result = json.loads(fixed)
+                if isinstance(result, list):
+                    return result
+            except json.JSONDecodeError:
+                pass
+
+    # Last resort: try to find individual JSON objects
+    objects = re.findall(r'\{[^{}]+\}', content)
+    if objects:
+        result = []
+        for obj_str in objects:
+            try:
+                obj = json.loads(obj_str)
+                result.append(obj)
+            except json.JSONDecodeError:
+                # Try fixing quotes
+                fixed = obj_str.replace('\\"', '"')
+                try:
+                    obj = json.loads(fixed)
+                    result.append(obj)
+                except json.JSONDecodeError:
+                    continue
+        if result:
+            return result
+
+    raise ValueError(f"Could not parse JSON from LLM response: {content[:300]}...")
+
+
+def _normalize_qa(qa: dict) -> dict:
+    """Normalize a QA dict, handling keys with extra quotes."""
+    # Build a clean dict by stripping extra quotes from keys
+    clean = {}
+    for k, v in qa.items():
+        # Strip surrounding quotes, backslashes, spaces
+        clean_key = k.strip().strip('"').strip("'").strip('\\').strip('"').strip()
+        clean[clean_key] = v
+    return clean
 
 
 async def auto_generate_qa(chunks: List[Dict[str, Any]], num_questions: int = 15) -> list:
@@ -58,7 +136,7 @@ async def auto_generate_qa(chunks: List[Dict[str, Any]], num_questions: int = 15
     prompt = GENERATE_QA_PROMPT.format(chunks_text=chunks_text)
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             resp = await client.post(
                 f"{config.LLM_API_BASE}/chat/completions",
                 headers={
@@ -75,25 +153,42 @@ async def auto_generate_qa(chunks: List[Dict[str, Any]], num_questions: int = 15
             resp.raise_for_status()
 
         content = resp.json()["choices"][0]["message"]["content"].strip()
+        print(f"[QA Gen] LLM response length: {len(content)} chars")
 
-        # Extract JSON from response
-        import json
-        import re
-        json_match = re.search(r'\[.*\]', content, re.DOTALL)
-        if json_match:
-            qa_list = json.loads(json_match.group())
-        else:
-            qa_list = json.loads(content)
+        # Robust JSON extraction
+        qa_list = _extract_json(content)
+        print(f"[QA Gen] Parsed {len(qa_list)} raw QA pairs")
 
-        # Assign IDs
+        # Normalize each QA pair
+        normalized = []
         for i, qa in enumerate(qa_list):
-            qa["id"] = f"auto-qa-{i+1:02d}"
-            if "intent" not in qa:
-                qa["intent"] = "retrieval"
-            if "gold_keywords" not in qa:
-                qa["gold_keywords"] = []
+            if not isinstance(qa, dict):
+                print(f"[QA Gen] Skipping non-dict item {i}: {type(qa)}")
+                continue
+            clean = _normalize_qa(qa)
 
-        return qa_list[:num_questions]
+            # Validate required fields
+            if "question" not in clean:
+                print(f"[QA Gen] Skipping item {i}, no 'question' key. Keys: {list(clean.keys())}")
+                continue
+
+            clean["id"] = f"auto-qa-{len(normalized)+1:02d}"
+            if "intent" not in clean:
+                clean["intent"] = "retrieval"
+            if "gold_keywords" not in clean:
+                clean["gold_keywords"] = []
+            elif isinstance(clean["gold_keywords"], str):
+                clean["gold_keywords"] = [clean["gold_keywords"]]
+
+            normalized.append(clean)
+
+        print(f"[QA Gen] {len(normalized)} valid QA pairs after normalization")
+
+        if not normalized:
+            print("[QA Gen] No valid QA pairs, using fallback")
+            return _fallback_qa(chunks)
+
+        return normalized[:num_questions]
 
     except Exception as e:
         print(f"[QA Gen] LLM generation failed: {e}, using fallback")
@@ -102,8 +197,6 @@ async def auto_generate_qa(chunks: List[Dict[str, Any]], num_questions: int = 15
 
 def _fallback_qa(chunks: List[Dict[str, Any]]) -> list:
     """Generate simple QA pairs without LLM, based on chunk content."""
-    import re
-
     qa_list = []
     for i, chunk in enumerate(chunks[:10]):
         text = chunk.get("text", "")

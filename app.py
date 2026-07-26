@@ -37,6 +37,7 @@ from src.indexer.embedder import get_embedder
 from src.retriever.retriever import Retriever
 from src.retriever.intent import classify_intent
 from src.generator.answer import generate_answer, expand_query
+from src.generator.personas import get_persona_list
 
 app = FastAPI(title="TRPG Log RAG")
 
@@ -128,13 +129,16 @@ async def ingest_file(file: UploadFile = File(...), session_id: int = Form(1)):
             raise HTTPException(status_code=400, detail="No valid chunks produced from this file")
 
         store = get_store()
+        store.reset()  # Clear previous data to avoid mixing
         added = store.add_chunks(chunks)
 
-        # Update stats
-        _ingest_stats["total_entries"] += len(cleaned)
-        _ingest_stats["total_chunks"] += added
-        if session_id not in _ingest_stats["sessions"]:
-            _ingest_stats["sessions"].append(session_id)
+        # Reset stats for new file
+        _ingest_stats["total_entries"] = len(cleaned)
+        _ingest_stats["total_chunks"] = added
+        _ingest_stats["sessions"] = [session_id]
+        # Reset retriever to pick up new store state
+        global _retriever
+        _retriever = None
 
         return {
             "success": True,
@@ -221,7 +225,13 @@ class QueryRequest(BaseModel):
     top_k: int = 8
     use_llm: bool = True
     context_window: int = 1
+    persona_id: str = "default"
 
+
+@app.get("/api/personas")
+async def list_personas():
+    """List all available personas."""
+    return {"personas": get_persona_list()}
 
 @app.post("/api/query")
 async def query(req: QueryRequest):
@@ -283,7 +293,7 @@ async def query(req: QueryRequest):
     # 3. Generate answer (if LLM configured and requested)
     answer_result = None
     if req.use_llm and config.LLM_API_KEY:
-        answer_result = generate_answer(req.question, results, intent=intent)
+        answer_result = generate_answer(req.question, results, intent=intent, persona_id=req.persona_id)
     elif req.use_llm and not config.LLM_API_KEY:
         answer_result = {
             "answer": "",
@@ -307,21 +317,27 @@ async def query(req: QueryRequest):
         ],
         "answer": answer_result.get("answer", ""),
         "error": answer_result.get("error"),
+        "persona_name": answer_result.get("persona_name"),
         "total_chunks_searched": store.count(),
     }
 
 
 @app.post("/api/evaluate")
 async def evaluate():
-    """Run evaluation on the built-in QA dataset."""
+    """Run evaluation with auto-generated QA pairs."""
     from eval.evaluator import Evaluator
 
     store = get_store()
     if store.count() == 0:
         raise HTTPException(status_code=400, detail="No data ingested yet.")
 
-    evaluator = Evaluator(retriever=get_retriever())
-    summary = evaluator.run(top_k=8)
+    try:
+        evaluator = Evaluator(retriever=get_retriever())
+        summary = await evaluator.run(top_k=8)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Evaluation failed: {str(e)}")
 
     return {
         "total_questions": summary.total_questions,

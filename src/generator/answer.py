@@ -11,6 +11,7 @@ Improvements over V1:
 from typing import List, Dict, Any, Optional
 import httpx
 import config
+from src.generator.personas import get_persona
 
 
 SYSTEM_PROMPT = """你是一个TRPG（桌面角色扮演游戏）日志分析助手。
@@ -112,6 +113,7 @@ def generate_answer(
     question: str,
     chunks: List[Dict[str, Any]],
     intent: str = "retrieval",
+    persona_id: str = "default",
     api_key: str = None,
     api_base: str = None,
     model: str = None,
@@ -122,10 +124,11 @@ def generate_answer(
         question: User's question.
         chunks: Retrieved chunk results.
         intent: Query intent (retrieval/temporal/reasoning).
+        persona_id: Persona ID for role-playing answers ("default" = no persona).
         api_key, api_base, model: LLM config overrides.
 
     Returns:
-        Dict with answer, context, error.
+        Dict with answer, context, error, persona_name.
     """
     api_key = api_key or config.LLM_API_KEY
     api_base = api_base or config.LLM_API_BASE
@@ -138,7 +141,17 @@ def generate_answer(
             "answer": "",
             "context": context,
             "error": "LLM_API_KEY not configured. Showing retrieval results only.",
+            "persona_name": None,
         }
+
+    # Select persona system prompt
+    persona_name = None
+    if persona_id and persona_id != "default":
+        persona = get_persona(persona_id)
+        system_prompt = persona["system_prompt"]
+        persona_name = persona["name"]
+    else:
+        system_prompt = SYSTEM_PROMPT
 
     # Intent-specific instructions
     intent_hint = ""
@@ -158,7 +171,7 @@ def generate_answer(
 请仔细阅读所有片段，综合信息直接回答问题。"""
 
     try:
-        with httpx.Client(timeout=45.0) as client:
+        with httpx.Client(timeout=90.0) as client:
             resp = client.post(
                 f"{api_base}/chat/completions",
                 headers={
@@ -168,18 +181,18 @@ def generate_answer(
                 json={
                     "model": model,
                     "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    "temperature": 0.4,
-                    "max_tokens": 1200,
+                    "temperature": 0.5,
+                    "max_tokens": 4096,
                 },
             )
             resp.raise_for_status()
 
         answer = resp.json()["choices"][0]["message"]["content"].strip()
 
-        return {"answer": answer, "context": context, "error": None}
+        return {"answer": answer, "context": context, "error": None, "persona_name": persona_name}
 
     except httpx.HTTPStatusError as e:
         return {
