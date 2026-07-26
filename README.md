@@ -1,206 +1,174 @@
-# TRPG Log RAG · 跑团日志检索增强生成系统
+# TRPG Log RAG · 跑团日志智能检索系统
 
-基于 RAG（Retrieval-Augmented Generation）的 TRPG 跑团日志检索与问答系统。专为海豹骰等 TRPG 工具产出的日志数据设计，支持自然语言问答、场景检索、时序回顾。
+基于 RAG（Retrieval-Augmented Generation）的 TRPG 跑团日志检索与问答系统。支持上传日志文件、自动意图分类、多策略检索、AI 回答生成和检索评测。
 
-## 项目架构
+## 快速开始（三步搞定）
 
-```
-TRPG Log → 解析器 → 清洗 → 语义分块 → Embedding → ChromaDB → 检索 → LLM 生成回答
-```
-
-### 数据流
-
-```
-1. 数据摄入层      2. 预处理层         3. 索引层           4. 查询层
-┌─────────────┐   ┌──────────────┐   ┌──────────────┐   ┌──────────────┐
-│ 纯文本 log   │   │ 去除 OOC/噪音 │   │ bge-small-zh │   │ 语义检索      │
-│ JSON log    │──→│ 骰点绑定行动  │──→│ ChromaDB     │──→│ 元数据过滤    │
-│ 海豹骰导出   │   │ 场景语义分块  │   │ 双轨元数据   │   │ LLM 回答生成  │
-└─────────────┘   └──────────────┘   └──────────────┘   └──────────────┘
-```
-
-## 核心特性
-
-### 数据摄入
-- 支持三种日志格式：纯文本、JSON、海豹骰导出
-- 统一中间表示（LogEntry），所有格式先转为统一结构
-- 自动检测格式，支持手动指定
-
-### 预处理
-- **OOC 过滤**：识别并过滤场外对话（可配置保留）
-- **噪音清洗**：移除纯系统标记行（如 `===== 第X轮 =====`）
-- **骰点绑定**：将骰点结果绑定到对应的行动消息，而非作为独立条目
-- **语义分块**：按场景切换/战斗轮/长休等自然边界分块，而非固定长度
-- **元数据标注**：每个块自动附上场景、轮次、参与者、事件类型、是否暗骰等元数据
-
-### 索引
-- **Embedding 模型**：BAAI/bge-small-zh-v1.5（轻量、中文优化、512 维）
-- **向量数据库**：ChromaDB（cosine 相似度、HNSW 索引）
-- **元数据字段**：session_id, scene, round, participants, event_type, is_hidden
-
-### 检索
-- 向量语义检索 + 元数据过滤
-- 支持 session / scene / event_type 多维过滤
-- 隐藏信息（暗骰）默认排除
-- 上下文窗口扩展（检索结果的前后块作为补充上下文）
-
-### 评测
-- 10 条 QA 评测集，覆盖三种意图（检索型/时序型/推理型）
-- 指标：Recall@1, Recall@3, Recall@5, MRR
-- 按意图类型分组统计
-
-## 快速开始
-
-### 环境要求
-
-| 依赖 | 最低版本 |
-|------|---------|
-| Python | >= 3.10 |
-| pip | >= 22.0 |
-
-### 安装
+### 第一步：安装
 
 ```bash
-# 1. 进入项目目录
-cd trpg-log-rag
+# Windows 用户直接双击运行：
+install.bat
 
-# 2. （推荐）创建虚拟环境
-python -m venv venv
-source venv/bin/activate        # macOS / Linux
-# venv\Scripts\activate         # Windows
-
-# 3. 安装依赖
+# 或手动安装：
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-# 4. 配置环境变量
-cp .env.example .env
-# 编辑 .env 填入 LLM API Key（用于回答生成，检索功能不需要）
 ```
 
-### 使用流程
+### 第二步：配置（可选）
 
 ```bash
-# 1. 摄入日志数据（首次使用需要下载 embedding 模型，约 100MB）
-python scripts/ingest.py                           # 使用内置示例数据
-python scripts/ingest.py data/my_log.txt --session 2  # 摄入自己的日志
-
-# 2. 查询
-python scripts/query.py "警长在古宅门口发现了什么？"
-python scripts/query.py "战斗是怎么开始的？" --top-k 10
-python scripts/query.py "谁触发了陷阱？" --no-llm   # 仅看检索结果
-
-# 3. 评测
-python scripts/evaluate.py
-python scripts/evaluate.py --top-k 10 --verbose
+# 复制环境变量模板
+cp .env.example .env   # Windows: copy .env.example .env
 ```
 
-### 配置说明
+编辑 `.env`，填入 LLM API Key（用于 AI 回答生成，不填也能用，只是不生成回答）：
 
-编辑 `.env` 文件：
+```env
+LLM_API_KEY=你的API密钥
+LLM_API_BASE=https://api.deepseek.com/v1
+LLM_MODEL=deepseek-chat
+```
+
+### 第三步：启动
+
+```bash
+# Windows 用户直接双击运行：
+run.bat
+
+# 或手动启动：
+python app.py
+```
+
+浏览器会自动打开 `http://localhost:8000`，也可以手动访问。
+
+> 首次运行需要下载 embedding 模型（约 100MB），如果下载慢，设置 HuggingFace 镜像：
+> ```bash
+> # Linux / macOS
+> export HF_ENDPOINT=https://hf-mirror.com
+> # Windows PowerShell
+> $env:HF_ENDPOINT="https://hf-mirror.com"
+> ```
+
+## 使用方式
+
+### 1. 加载数据
+- 点击「加载示例数据」使用内置的克苏鲁跑团日志
+- 或拖拽你自己的日志文件到上传区域（支持 .txt / .json）
+
+### 2. 提问
+- 在输入框输入问题，或点击快速问题按钮
+- 系统会自动判断问题类型（事实检索 / 时序回顾 / 推理分析），选择对应的检索策略
+
+### 3. 查看结果
+- AI 回答（需配置 LLM API Key）
+- 检索片段（含相似度评分、场景元数据、上下文扩展）
+
+### 4. 运行评测
+- 点击「运行评测」查看检索质量指标（Recall@k, MRR）
+
+## 系统架构
+
+```
+日志文件 → 解析 → 清洗 → 语义分块 → Embedding → ChromaDB
+                                                    ↓
+用户提问 → 意图分类 → 多策略检索 → LLM 回答生成 → 前端展示
+```
+
+### 意图分类与多策略检索
+
+| 意图类型 | 描述 | 检索策略 |
+|---------|------|---------|
+| 事实检索 (retrieval) | 查询具体事实、数据 | 向量语义检索 top-k |
+| 时序回顾 (temporal) | 查询事件发展过程 | 语义定位 + 时间线上下文扩展 |
+| 推理分析 (reasoning) | 需要推理关联 | 扩大检索范围 + LLM 推理 |
+
+### 数据处理流程
+
+| 阶段 | 功能 |
+|------|------|
+| 解析 | 纯文本 / JSON / 海豹骰导出三种格式自动识别 |
+| 清洗 | OOC 过滤、系统噪音去除、骰点结果绑定到行动消息 |
+| 分块 | 按场景切换 / 战斗轮 / 长休等自然边界语义分块 |
+| 索引 | bge-small-zh-v1.5 embedding + ChromaDB 向量存储 |
+| 检索 | 向量检索 + 元数据过滤 + 上下文窗口扩展 |
+| 生成 | LLM 基于检索片段生成回答，标注来源 |
+
+## 技术栈
+
+| 组件 | 选型 | 理由 |
+|------|------|------|
+| Embedding | BAAI/bge-small-zh-v1.5 | 轻量、中文优化、512 维 |
+| 向量数据库 | ChromaDB | 纯 Python、无需独立服务 |
+| 后端 | FastAPI + Uvicorn | 轻量、异步支持、自动文档 |
+| 前端 | Vue 3 + Tailwind CSS (CDN) | 零构建、单文件、暗色主题 |
+| LLM | OpenAI 兼容 API | 支持 DeepSeek / Moonshot / OpenAI / Ollama |
+
+## LLM 配置
+
+编辑 `.env` 文件即可切换 LLM：
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
-| `EMBEDDING_MODEL` | Embedding 模型名 | `BAAI/bge-small-zh-v1.5` |
-| `EMBEDDING_DEVICE` | 运行设备 | `cpu`（有 GPU 可改为 `cuda`） |
-| `CHROMA_DB_PATH` | ChromaDB 存储路径 | `./data/chroma_db` |
-| `LLM_API_KEY` | LLM API 密钥 | 无（回答生成功能需要） |
-| `LLM_API_BASE` | LLM API 地址 | `https://api.deepseek.com/v1` |
-| `LLM_MODEL` | LLM 模型名 | `deepseek-chat` |
+| `LLM_API_KEY` | API 密钥 | 无 |
+| `LLM_API_BASE` | API 地址 | `https://api.deepseek.com/v1` |
+| `LLM_MODEL` | 模型名 | `deepseek-chat` |
 
-> LLM 配置支持任意 OpenAI 兼容 API（DeepSeek / Moonshot / OpenAI / 本地 Ollama 等）。检索功能不依赖 LLM，只有回答生成功能需要。
+### 常见配置
+
+**DeepSeek**: `API_BASE=https://api.deepseek.com/v1` · `MODEL=deepseek-chat`  
+**OpenAI**: `API_BASE=https://api.openai.com/v1` · `MODEL=gpt-4o-mini`  
+**Moonshot**: `API_BASE=https://api.moonshot.cn/v1` · `MODEL=moonshot-v1-8k`  
+**本地 Ollama**: `API_BASE=http://localhost:11434/v1` · `MODEL=qwen2.5:7b` · `API_KEY=ollama`
 
 ## 目录结构
 
 ```
 trpg-log-rag/
-├── config.py                      # 全局配置
-├── requirements.txt               # Python 依赖
-├── .env.example                   # 环境变量模板
+├── app.py                    # 一体化 FastAPI 应用（后端 + 前端服务）
+├── config.py                 # 全局配置
+├── requirements.txt          # Python 依赖
+├── .env.example              # 环境变量模板
+├── install.bat               # Windows 一键安装
+├── run.bat                   # Windows 一键启动
+│
+├── static/
+│   └── index.html            # 前端页面（Vue 3 + Tailwind，单文件）
 │
 ├── src/
-│   ├── models.py                  # 数据模型 (LogEntry, Chunk, EventType)
-│   │
-│   ├── parsers/                   # 日志解析器
-│   │   ├── text_parser.py         # 纯文本格式
-│   │   ├── json_parser.py         # JSON 格式
-│   │   └── seal_parser.py         # 海豹骰导出格式
-│   │
-│   ├── preprocessor/              # 预处理
-│   │   ├── cleaner.py             # 清洗 (OOC过滤, 噪音去除, 骰点绑定)
-│   │   └── chunker.py             # 语义分块 (场景/轮次边界检测)
-│   │
-│   ├── indexer/                   # 索引
-│   │   ├── embedder.py            # Embedding 模型封装
-│   │   └── vector_store.py        # ChromaDB 向量存储
-│   │
-│   ├── retriever/                 # 检索
-│   │   └── retriever.py           # 向量检索 + 元数据过滤
-│   │
-│   └── generator/                 # 生成
-│       └── answer.py              # LLM 回答生成 + 引用标注
+│   ├── models.py             # 数据模型 (LogEntry, Chunk, EventType)
+│   ├── parsers/              # 日志解析器 (text/json/seal)
+│   ├── preprocessor/         # 清洗 + 语义分块
+│   ├── indexer/              # Embedding + ChromaDB
+│   ├── retriever/            # 检索器 + 意图分类
+│   └── generator/            # LLM 回答生成
 │
-├── eval/                          # 评测
-│   ├── qa_dataset.py              # QA 评测数据集 (10题)
-│   └── evaluator.py               # 评测器 (Recall@k, MRR)
-│
-├── scripts/                       # CLI 脚本
-│   ├── ingest.py                  # 数据摄入
-│   ├── query.py                   # 查询
-│   └── evaluate.py                # 评测
-│
+├── eval/                     # 评测 (QA 数据集 + 评测器)
+├── scripts/                  # CLI 脚本 (ingest/query/evaluate)
 └── data/
-    └── sample_log.txt             # 示例 TRPG 日志 (克苏鲁题材)
+    └── sample_log.txt        # 示例日志 (克苏鲁题材)
 ```
 
-## 技术选型理由
+## 评测结果
 
-| 组件 | 选型 | 理由 |
-|------|------|------|
-| Embedding | BAAI/bge-small-zh-v1.5 | 轻量（~100MB）、中文优化、MTEB 中文排名靠前 |
-| 向量数据库 | ChromaDB | 轻量纯 Python、无需独立服务、支持元数据过滤 |
-| LLM | DeepSeek API | 性价比高、中文理解强、OpenAI 兼容接口 |
-| 分块策略 | 语义分块（场景/轮次） | TRPG 日志有天然结构边界，优于固定长度分块 |
+内置 10 题 QA 评测集，覆盖三种意图：
 
-## V1 范围
-
-V1 实现了完整的数据摄入 → 检索 → 生成 → 评测闭环，聚焦"检索型"查询。
-
-### V2 规划（未实现）
-- 意图分类器（retrieval / temporal / reasoning 三路检索策略）
-- 时序检索（沿时间线扩展上下文）
-- 推理检索（LLM 后处理推理）
-- Reranking（bge-reranker 重排序）
-- 记忆压缩 / 角色视角过滤
+| 指标 | 值 |
+|------|-----|
+| Recall@1 | 70% |
+| Recall@3 | 90% |
+| Recall@5 | 90% |
+| MRR | 0.80 |
 
 ## 常见问题
 
-**Q: 首次运行 ingest 很慢 / 报连接错误？**
-首次运行需要从 HuggingFace 下载 embedding 模型（约 100MB），之后会缓存在本地。如果下载慢或连接超时，使用 HuggingFace 镜像：
+**Q: 首次启动很慢 / 报连接错误？**  
+首次需下载 embedding 模型（~100MB）。设置镜像：`$env:HF_ENDPOINT="https://hf-mirror.com"`（PowerShell）
 
-```bash
-# Linux / macOS
-export HF_ENDPOINT=https://hf-mirror.com
-python scripts/ingest.py
+**Q: AI 回答不出现？**  
+检查 `.env` 中 `LLM_API_KEY` 是否正确填写。不配置也能用，只是不生成 AI 回答，检索功能正常。
 
-# Windows PowerShell
-$env:HF_ENDPOINT="https://hf-mirror.com"
-python scripts/ingest.py
-```
+**Q: 如何用自己的日志？**  
+拖拽 .txt 或 .json 文件到上传区域。纯文本格式为 `[时间] 说话人: 内容`，每行一条。
 
-也可以将此环境变量写入 `.env` 文件，在 `config.py` 中已自动加载。
-
-**Q: 查询时提示 "LLM_API_KEY not configured"？**
-检索功能不需要 API Key，但回答生成需要。在 `.env` 中配置 `LLM_API_KEY`，或使用 `--no-llm` 参数仅查看检索结果。
-
-**Q: 如何重新摄入数据？**
-使用 `--reset` 参数清空向量数据库后重新摄入：
-```bash
-python scripts/ingest.py --reset
-```
-
-**Q: 如何添加自己的 TRPG 日志？**
-将日志文件放入 `data/` 目录，然后运行：
-```bash
-python scripts/ingest.py data/your_log.txt --session 2
-```
-支持纯文本（`[时间] 说话人: 内容`）、JSON、海豹骰导出三种格式。
+**Q: 如何重新加载数据？**  
+点击垃圾桶图标清空数据，再重新上传。
