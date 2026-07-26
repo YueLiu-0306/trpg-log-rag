@@ -205,6 +205,9 @@ textarea:focus,input:focus{outline:none}
 
       <transition name="fade">
         <div v-if="evalResult">
+          <div v-if="evalResult.qa_source" class="mb-3 text-xs text-center" style="color:var(--muted)">
+            QA: {{ evalResult.qa_source === 'auto' ? 'LLM auto-generated' : 'content-based fallback' }}
+          </div>
           <!-- Metrics -->
           <div class="grid grid-cols-4 gap-3 mb-4">
             <div class="text-center p-3 rounded-lg" style="background:var(--surface2)">

@@ -36,7 +36,7 @@ from src.indexer.vector_store import VectorStore
 from src.indexer.embedder import get_embedder
 from src.retriever.retriever import Retriever
 from src.retriever.intent import classify_intent
-from src.generator.answer import generate_answer
+from src.generator.answer import generate_answer, expand_query
 
 app = FastAPI(title="TRPG Log RAG")
 
@@ -218,7 +218,7 @@ async def reset_store():
 
 class QueryRequest(BaseModel):
     question: str
-    top_k: int = 5
+    top_k: int = 8
     use_llm: bool = True
     context_window: int = 1
 
@@ -235,34 +235,55 @@ async def query(req: QueryRequest):
     # 1. Classify intent
     intent = await classify_intent(req.question)
 
-    # 2. Retrieve based on intent
-    if intent == "temporal":
-        # Temporal: retrieve with context window expansion
-        results = retriever.retrieve_with_context(
-            query=req.question,
+    # 2. Query expansion: LLM rewrites query into multiple variants
+    expanded_queries = await expand_query(req.question)
+
+    # 3. Multi-query retrieval: search with each variant, merge & deduplicate
+    all_results = []
+    seen_ids = set()
+
+    for q in expanded_queries:
+        hits = retriever.retrieve(
+            query=q,
             top_k=req.top_k,
+            exclude_hidden=True,
+        )
+        for hit in hits:
+            cid = hit.get("chunk_id", "")
+            if cid not in seen_ids:
+                seen_ids.add(cid)
+                all_results.append(hit)
+
+    # Sort by score descending
+    all_results.sort(key=lambda x: x.get("score", 0), reverse=True)
+
+    # 4. Intent-specific post-processing
+    if intent == "temporal":
+        # For temporal queries, add neighboring chunks as context
+        primary = all_results[:req.top_k]
+        expanded = retriever.retrieve_with_context(
+            query=req.question,
+            top_k=min(req.top_k, 5),
             context_window=req.context_window,
             exclude_hidden=True,
         )
+        # Merge expanded results
+        for hit in expanded:
+            cid = hit.get("chunk_id", "")
+            if cid not in seen_ids:
+                seen_ids.add(cid)
+                all_results.append(hit)
+        results = all_results[:req.top_k + 4]
     elif intent == "reasoning":
-        # Reasoning: retrieve more chunks for LLM to reason over
-        results = retriever.retrieve(
-            query=req.question,
-            top_k=min(req.top_k + 2, 10),
-            exclude_hidden=True,
-        )
+        # For reasoning, give LLM more context
+        results = all_results[:min(req.top_k + 4, 12)]
     else:
-        # Retrieval: standard vector search
-        results = retriever.retrieve(
-            query=req.question,
-            top_k=req.top_k,
-            exclude_hidden=True,
-        )
+        results = all_results[:req.top_k + 2]
 
     # 3. Generate answer (if LLM configured and requested)
     answer_result = None
     if req.use_llm and config.LLM_API_KEY:
-        answer_result = generate_answer(req.question, results)
+        answer_result = generate_answer(req.question, results, intent=intent)
     elif req.use_llm and not config.LLM_API_KEY:
         answer_result = {
             "answer": "",
@@ -300,7 +321,7 @@ async def evaluate():
         raise HTTPException(status_code=400, detail="No data ingested yet.")
 
     evaluator = Evaluator(retriever=get_retriever())
-    summary = evaluator.run(top_k=5)
+    summary = evaluator.run(top_k=8)
 
     return {
         "total_questions": summary.total_questions,
@@ -308,6 +329,7 @@ async def evaluate():
         "recall_at_3": round(summary.mean_recall_at_3, 4),
         "recall_at_5": round(summary.mean_recall_at_5, 4),
         "mrr": round(summary.mean_mrr, 4),
+        "qa_source": summary.qa_source,
         "by_intent": {
             intent: {
                 "count": m["count"],
