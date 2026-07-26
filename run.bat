@@ -1,10 +1,9 @@
 @echo off
-chcp 65001 >nul
 title TRPG Log RAG
 
 echo.
 echo  ================================================
-echo    TRPG Log RAG - 启动中...
+echo    TRPG Log RAG - Starting...
 echo  ================================================
 echo.
 
@@ -21,7 +20,7 @@ if exist "D:\LiuYue\anaconda\envs\trpg-rag\python.exe" (
 )
 
 if "%PYTHON%"=="" (
-    echo  [×] 未找到 Python，请先运行 install.bat
+    echo  [ERROR] Python not found. Run install.bat first.
     pause
     exit /b 1
 )
@@ -30,10 +29,10 @@ REM Set HF mirror for model downloads
 set HF_ENDPOINT=https://hf-mirror.com
 
 echo  Python: %PYTHON%
-echo  HuggingFace 镜像: https://hf-mirror.com
+echo  HF Mirror: https://hf-mirror.com
 echo.
-echo  浏览器将自动打开 http://localhost:8000
-echo  按 Ctrl+C 停止服务
+echo  Browser will open http://localhost:8000
+echo  Press Ctrl+C to stop
 echo.
 
 "%PYTHON%" app.py
