@@ -29,6 +29,7 @@ import config
 from src.parsers.text_parser import parse_text_log
 from src.parsers.json_parser import parse_json_log
 from src.parsers.seal_parser import parse_seal_log
+from src.parsers.docx_parser import parse_docx_log
 from src.preprocessor.cleaner import clean_entries
 from src.preprocessor.chunker import chunk_entries
 from src.indexer.vector_store import VectorStore
@@ -70,6 +71,8 @@ def detect_format(filename: str) -> str:
     ext = Path(filename).suffix.lower()
     if ext == ".json":
         return "json"
+    if ext == ".docx":
+        return "docx"
     return "text"
 
 
@@ -78,6 +81,8 @@ def parse_file(filepath: str, fmt: str, session_id: int):
         return parse_json_log(filepath, session_id)
     elif fmt == "seal":
         return parse_seal_log(filepath, session_id)
+    elif fmt == "docx":
+        return parse_docx_log(filepath, session_id)
     else:
         return parse_text_log(filepath, session_id)
 
