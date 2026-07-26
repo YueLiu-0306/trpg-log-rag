@@ -56,7 +56,7 @@ def parse_seal_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     Returns:
         List of LogEntry objects.
     """
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
         content = f.read()
 
     # Try JSON first
@@ -135,7 +135,7 @@ def _parse_seal_text(filepath: str, session_id: int) -> List[LogEntry]:
     """
     entries: List[LogEntry] = []
 
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
         lines = f.readlines()
 
     current_entry: LogEntry | None = None

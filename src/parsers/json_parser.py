@@ -42,7 +42,7 @@ def parse_json_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     Returns:
         List of LogEntry objects.
     """
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
         data = json.load(f)
 
     if not isinstance(data, list):

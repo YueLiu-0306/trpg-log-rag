@@ -25,8 +25,10 @@ if "%PYTHON%"=="" (
     exit /b 1
 )
 
-REM Set HF mirror for model downloads
+REM Set env vars for UTF-8 and HF mirror
 set HF_ENDPOINT=https://hf-mirror.com
+set PYTHONUTF8=1
+set PYTHONIOENCODING=utf-8
 
 echo  Python: %PYTHON%
 echo  HF Mirror: https://hf-mirror.com
@@ -35,6 +37,6 @@ echo  Browser will open http://localhost:8000
 echo  Press Ctrl+C to stop
 echo.
 
-"%PYTHON%" app.py
+"%PYTHON%" -X utf8 app.py
 
 pause

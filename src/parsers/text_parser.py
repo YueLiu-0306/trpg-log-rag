@@ -49,7 +49,7 @@ def parse_text_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     """
     entries: List[LogEntry] = []
 
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
         lines = f.readlines()
 
     current_entry: LogEntry | None = None

@@ -1,4 +1,5 @@
-"""TRPG Log RAG — 一体化 FastAPI 应用
+# -*- coding: utf-8 -*-
+"""TRPG Log RAG - FastAPI App
 
 启动后自动打开浏览器，提供完整的 Web 界面：
 1. 上传日志文件（拖拽 / 点击）
@@ -332,7 +333,7 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 async def index():
     html_path = os.path.join(STATIC_DIR, "index.html")
     if os.path.exists(html_path):
-        with open(html_path, "r", encoding="utf-8") as f:
+        with open(html_path, "r", encoding="utf-8", errors="replace") as f:
             return f.read()
     return "<h1>Static file not found</h1>"
 
