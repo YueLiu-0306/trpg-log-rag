@@ -27,6 +27,7 @@ import re
 from typing import List
 
 from src.models import LogEntry, RawType
+from src.utils.encoding import read_file_text
 
 
 # Format 1: "YYYY-MM-DD HH:MM:SS SenderName(QQ号)" followed by content on next line(s)
@@ -56,8 +57,7 @@ def parse_seal_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     Returns:
         List of LogEntry objects.
     """
-    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-        content = f.read()
+    content = read_file_text(filepath)
 
     # Try JSON first
     try:

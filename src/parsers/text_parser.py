@@ -21,6 +21,7 @@ import re
 from typing import List
 
 from src.models import LogEntry, RawType
+from src.utils.encoding import read_file_text
 
 
 # Patterns
@@ -49,8 +50,8 @@ def parse_text_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     """
     entries: List[LogEntry] = []
 
-    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-        lines = f.readlines()
+    content = read_file_text(filepath)
+    lines = content.splitlines()
 
     current_entry: LogEntry | None = None
 

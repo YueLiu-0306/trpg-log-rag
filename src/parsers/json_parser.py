@@ -30,6 +30,7 @@ import json
 from typing import List
 
 from src.models import LogEntry, RawType
+from src.utils.encoding import read_file_text
 
 
 def parse_json_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
@@ -42,8 +43,8 @@ def parse_json_log(filepath: str, session_id: int = 1) -> List[LogEntry]:
     Returns:
         List of LogEntry objects.
     """
-    with open(filepath, "r", encoding="utf-8", errors="replace") as f:
-        data = json.load(f)
+    content = read_file_text(filepath)
+    data = json.loads(content)
 
     if not isinstance(data, list):
         raise ValueError(f"Expected JSON array, got {type(data).__name__}")
